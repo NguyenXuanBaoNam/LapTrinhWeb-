@@ -1,39 +1,36 @@
+// Trang tổng quan: lấy dữ liệu thống kê và hiển thị các thẻ số liệu, trạng thái phòng, khách gần đây.
 import React, { useEffect, useState } from "react";
 import api from "../api/axios";
 
+// Định dạng số tiền theo chuẩn Việt Nam, ví dụ 3000000 -> 3.000.000 ₫.
 const fmt = (n) => new Intl.NumberFormat("vi-VN").format(n || 0) + " ₫";
-const months = ["T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11","T12"];
 
 export default function Dashboard() {
+  // `stats` chứa tổng phòng, phòng trống, phòng đang thuê, bảo trì, doanh thu dự kiến.
   const [stats, setStats] = useState(null);
+  // Chỉ lấy 5 khách đầu để hiển thị danh sách "gần đây".
   const [tenants, setTenants] = useState([]);
-  const [monthly, setMonthly] = useState([]);
+  // Loading giúp hiện spinner trong lúc chờ request chạy xong.
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Gọi song song 2 API vì thống kê phòng và danh sách khách không phụ thuộc nhau.
     Promise.all([
       api.get("/rooms/stats/summary"),
       api.get("/tenants"),
-      api.get(`/invoices/stats/monthly?year=${new Date().getFullYear()}`),
-    ]).then(([s, t, m]) => {
+    ]).then(([s, t]) => {
+      // Axios trả response ở `res.data`; backend bọc dữ liệu trong `data`.
       setStats(s.data.data);
       setTenants(t.data.data.slice(0, 5));
-      setMonthly(m.data.data);
     }).finally(() => setLoading(false));
   }, []);
 
+  // Khi chưa có dữ liệu, chỉ hiện spinner để tránh render số liệu null/undefined.
   if (loading) return <div className="loading"><div className="spinner"></div></div>;
-
-  const maxRevenue = Math.max(...monthly.map((m) => m.total_revenue || 0), 1);
-  const currentMonth = new Date().getMonth() + 1;
-
-  const allMonths = months.map((label, i) => {
-    const found = monthly.find((m) => m.month === i + 1);
-    return { label, data: found || null };
-  });
 
   return (
     <div>
+      {/* Header trang: tiêu đề và ngày hiện tại. */}
       <div className="page-header">
         <div className="page-title">
           <h2>📊 Tổng quan</h2>
@@ -44,6 +41,7 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* 4 thẻ số liệu chính lấy từ /rooms/stats/summary. */}
       <div className="stat-grid">
         <div className="stat-card blue">
           <div className="stat-icon blue">🏠</div>
@@ -79,72 +77,45 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="dashboard-grid">
-        <div className="card">
-          <div style={{ marginBottom: "1rem" }}>
-            <h3 style={{ fontWeight: 700, fontSize: "0.95rem" }}>📈 Doanh thu theo tháng ({new Date().getFullYear()})</h3>
-            <p style={{ fontSize: "0.75rem", color: "var(--text3)", marginTop: "0.2rem" }}>Tổng doanh thu từ hóa đơn</p>
+      {/* Tóm tắt trạng thái phòng và thanh phần trăm lấp đầy. */}
+      <div className="card" style={{ marginBottom: "1.25rem" }}>
+        <h3 style={{ fontWeight: 700, fontSize: "0.95rem", marginBottom: "1rem" }}>🏠 Trạng thái phòng</h3>
+        <div className="room-status-grid">
+          <div className="room-status-item">
+            <div className="count" style={{ color: "var(--green)" }}>{stats?.occupied || 0}</div>
+            <div className="label">Đang thuê</div>
           </div>
-          <div className="chart-bars">
-            {allMonths.map((m, i) => (
-              <div key={i} className="chart-bar-wrap">
-                <div
-                  className="chart-bar"
-                  style={{
-                    height: m.data ? `${Math.max((m.data.total_revenue / maxRevenue) * 100, 4)}%` : "4%",
-                    opacity: m.data ? 1 : 0.2,
-                    background: i + 1 === currentMonth
-                      ? "linear-gradient(to top, var(--green), rgba(34,201,151,0.4))"
-                      : undefined,
-                  }}
-                  title={m.data ? fmt(m.data.total_revenue) : "Chưa có dữ liệu"}
-                />
-                <span className="chart-bar-label" style={{ color: i + 1 === currentMonth ? "var(--green)" : undefined }}>
-                  {m.label}
-                </span>
-              </div>
-            ))}
+          <div className="room-status-item">
+            <div className="count" style={{ color: "var(--yellow)" }}>{stats?.available || 0}</div>
+            <div className="label">Phòng trống</div>
+          </div>
+          <div className="room-status-item">
+            <div className="count" style={{ color: "var(--orange)" }}>{stats?.maintenance || 0}</div>
+            <div className="label">Bảo trì</div>
+          </div>
+          <div className="room-status-item">
+            <div className="count" style={{ color: "var(--accent2)" }}>{stats?.total || 0}</div>
+            <div className="label">Tổng cộng</div>
           </div>
         </div>
-
-        <div className="card">
-          <h3 style={{ fontWeight: 700, fontSize: "0.95rem", marginBottom: "1rem" }}>🏠 Trạng thái phòng</h3>
-          <div className="room-status-grid">
-            <div className="room-status-item">
-              <div className="count" style={{ color: "var(--green)" }}>{stats?.occupied || 0}</div>
-              <div className="label">Đang thuê</div>
-            </div>
-            <div className="room-status-item">
-              <div className="count" style={{ color: "var(--yellow)" }}>{stats?.available || 0}</div>
-              <div className="label">Phòng trống</div>
-            </div>
-            <div className="room-status-item">
-              <div className="count" style={{ color: "var(--orange)" }}>{stats?.maintenance || 0}</div>
-              <div className="label">Bảo trì</div>
-            </div>
-            <div className="room-status-item">
-              <div className="count" style={{ color: "var(--accent2)" }}>{stats?.total || 0}</div>
-              <div className="label">Tổng cộng</div>
-            </div>
+        <div style={{ marginTop: "1rem", padding: "0.75rem", background: "var(--bg3)", borderRadius: "8px" }}>
+          <div style={{ fontSize: "0.72rem", color: "var(--text3)", marginBottom: "0.4rem" }}>Tỉ lệ lấp đầy</div>
+          <div style={{ height: "8px", background: "var(--border)", borderRadius: "4px", overflow: "hidden" }}>
+            <div style={{
+              height: "100%", borderRadius: "4px",
+              background: "linear-gradient(to right, var(--green), var(--accent))",
+              width: stats?.total ? `${(stats.occupied / stats.total * 100).toFixed(0)}%` : "0%",
+              transition: "width 0.8s ease"
+            }}/>
           </div>
-          <div style={{ marginTop: "1rem", padding: "0.75rem", background: "var(--bg3)", borderRadius: "8px" }}>
-            <div style={{ fontSize: "0.72rem", color: "var(--text3)", marginBottom: "0.4rem" }}>Tỉ lệ lấp đầy</div>
-            <div style={{ height: "8px", background: "var(--border)", borderRadius: "4px", overflow: "hidden" }}>
-              <div style={{
-                height: "100%", borderRadius: "4px",
-                background: "linear-gradient(to right, var(--green), var(--accent))",
-                width: stats?.total ? `${(stats.occupied / stats.total * 100).toFixed(0)}%` : "0%",
-                transition: "width 0.8s ease"
-              }}/>
-            </div>
-            <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--green)", marginTop: "0.4rem" }}>
-              {stats?.total ? `${(stats.occupied / stats.total * 100).toFixed(0)}%` : "0%"}
-            </div>
+          <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--green)", marginTop: "0.4rem" }}>
+            {stats?.total ? `${(stats.occupied / stats.total * 100).toFixed(0)}%` : "0%"}
           </div>
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: "1.25rem" }}>
+      {/* Danh sách 5 khách đầu tiên từ API tenants, dùng để nhìn nhanh người thuê gần đây. */}
+      <div className="card">
         <h3 style={{ fontWeight: 700, fontSize: "0.95rem", marginBottom: "1rem" }}>👥 Khách thuê gần đây</h3>
         {tenants.length === 0 ? (
           <div className="empty-state">

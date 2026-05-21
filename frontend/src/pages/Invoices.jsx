@@ -1,58 +1,93 @@
+// Trang quản lý hóa đơn: lọc hóa đơn, tạo/sửa/xóa, đổi trạng thái thanh toán và xem tổng tiền.
 import React, { useEffect, useState, useCallback } from "react";
 import api from "../api/axios";
 import Modal, { ConfirmModal } from "../components/Modal";
 import { useToast } from "../components/Toast";
 
+// Định dạng tiền, làm tròn trước khi hiển thị để tránh số lẻ sau tính toán.
 const fmt = (n) => new Intl.NumberFormat("vi-VN").format(Math.round(n || 0)) + " ₫";
+// Mốc thời gian hiện tại dùng làm giá trị mặc định cho tháng/năm lọc và tháng/năm tạo hóa đơn.
 const now = new Date();
 
+// Form mặc định khi tạo hóa đơn mới.
 const EMPTY_FORM = {
-  room_id: "", tenant_id: "",
-  month: now.getMonth() + 1, year: now.getFullYear(),
-  electricity_old: "", electricity_new: "",
-  water_old: "", water_new: "",
-  electricity_price: 3500, water_price: 15000,
-  other_fee: 0, note: "", status: "unpaid",
+  room_id: "",
+  tenant_id: "",
+  month: now.getMonth() + 1,
+  year: now.getFullYear(),
+  electricity_old: "",
+  electricity_new: "",
+  water_old: "",
+  water_new: "",
+  electricity_price: 3500,
+  water_price: 15000,
+  other_fee: 0,
+  note: "",
+  status: "unpaid",
 };
 
 export default function Invoices() {
   const toast = useToast();
+
+  // Danh sách hóa đơn sau khi lọc.
   const [invoices, setInvoices] = useState([]);
+  // Danh sách phòng để chọn khi tạo hóa đơn.
   const [rooms, setRooms] = useState([]);
+  // Danh sách khách để lọc theo phòng đang chọn.
   const [tenants, setTenants] = useState([]);
+  // Loading của toàn trang khi gọi API.
   const [loading, setLoading] = useState(true);
+  // Bộ lọc tháng; chuỗi rỗng nghĩa là tất cả tháng.
   const [filterMonth, setFilterMonth] = useState(now.getMonth() + 1);
+  // Bộ lọc năm.
   const [filterYear, setFilterYear] = useState(now.getFullYear());
+  // Bộ lọc trạng thái paid/unpaid.
   const [filterStatus, setFilterStatus] = useState("");
+  // Modal form tạo/sửa hóa đơn.
   const [modalOpen, setModalOpen] = useState(false);
+  // Modal xác nhận xóa.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Hóa đơn đang sửa; null nghĩa là đang tạo mới.
   const [editing, setEditing] = useState(null);
+  // Hóa đơn đang chờ xóa.
   const [deleting, setDeleting] = useState(null);
+  // Dữ liệu form hóa đơn.
   const [form, setForm] = useState(EMPTY_FORM);
+  // Loading của nút lưu.
   const [saving, setSaving] = useState(false);
+  // Loading của nút xác nhận xóa.
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Tải hóa đơn theo bộ lọc, đồng thời tải rooms/tenants để phục vụ dropdown trong modal.
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      // URLSearchParams tạo query string an toàn, ví dụ month=4&year=2026.
       const params = new URLSearchParams();
       if (filterMonth) params.set("month", filterMonth);
       if (filterYear) params.set("year", filterYear);
       if (filterStatus) params.set("status", filterStatus);
+
       const [inv, r, t] = await Promise.all([
         api.get(`/invoices?${params}`),
         api.get("/rooms"),
         api.get("/tenants"),
       ]);
+
       setInvoices(inv.data.data);
       setRooms(r.data.data);
       setTenants(t.data.data);
-    } catch (e) { toast(e.message, "error"); }
-    finally { setLoading(false); }
-  }, [filterMonth, filterYear, filterStatus]);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [filterMonth, filterYear, filterStatus, toast]);
 
+  // Mỗi lần đổi bộ lọc, `load` đổi theo và useEffect gọi lại API.
   useEffect(() => { load(); }, [load]);
 
+  // Tính tổng tiền ngay trên frontend để preview trong modal trước khi lưu.
   const calcTotal = (f, roomPrice) => {
     const elec = ((Number(f.electricity_new) || 0) - (Number(f.electricity_old) || 0)) * (Number(f.electricity_price) || 3500);
     const water = ((Number(f.water_new) || 0) - (Number(f.water_old) || 0)) * (Number(f.water_price) || 15000);
@@ -61,37 +96,65 @@ export default function Invoices() {
     return elec + water + rent + other;
   };
 
+  // Phòng đang được chọn trong form, dùng để lấy giá thuê.
   const selectedRoom = rooms.find((r) => r.id === Number(form.room_id));
+  // Tổng tiền dự kiến hiện ở cuối modal.
   const preview = calcTotal(form, selectedRoom?.price);
+  // Chỉ hiện khách thuộc phòng đang chọn để tránh gán sai khách cho hóa đơn.
   const roomTenants = tenants.filter((t) => t.room_id === Number(form.room_id));
 
-  const openAdd = () => { setEditing(null); setForm(EMPTY_FORM); setModalOpen(true); };
+  // Mở modal tạo hóa đơn mới.
+  const openAdd = () => {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setModalOpen(true);
+  };
+
+  // Mở modal sửa hóa đơn và nạp dữ liệu hóa đơn vào form.
   const openEdit = (inv) => {
     setEditing(inv);
     setForm({
-      room_id: inv.room_id, tenant_id: inv.tenant_id || "",
-      month: inv.month, year: inv.year,
-      electricity_old: inv.electricity_old, electricity_new: inv.electricity_new,
-      water_old: inv.water_old, water_new: inv.water_new,
-      electricity_price: inv.electricity_price, water_price: inv.water_price,
-      other_fee: inv.other_fee, note: inv.note || "", status: inv.status,
+      room_id: inv.room_id,
+      tenant_id: inv.tenant_id || "",
+      month: inv.month,
+      year: inv.year,
+      electricity_old: inv.electricity_old,
+      electricity_new: inv.electricity_new,
+      water_old: inv.water_old,
+      water_new: inv.water_new,
+      electricity_price: inv.electricity_price,
+      water_price: inv.water_price,
+      other_fee: inv.other_fee,
+      note: inv.note || "",
+      status: inv.status,
     });
     setModalOpen(true);
   };
-  const openDelete = (inv) => { setDeleting(inv); setConfirmOpen(true); };
 
+  // Mở hộp thoại xác nhận xóa.
+  const openDelete = (inv) => {
+    setDeleting(inv);
+    setConfirmOpen(true);
+  };
+
+  // Validate form và gọi API tạo/sửa hóa đơn.
   const handleSave = async () => {
     if (!form.room_id) return toast("Vui lòng chọn phòng", "error");
     if (!form.month || !form.year) return toast("Vui lòng nhập tháng/năm", "error");
+
     setSaving(true);
     try {
       const payload = { ...form };
+
+      // Các input number từ HTML vẫn là string, nên đổi sang Number trước khi gửi backend.
       Object.keys(payload).forEach((k) => {
         if (["electricity_old","electricity_new","water_old","water_new","electricity_price","water_price","other_fee","month","year"].includes(k)) {
           payload[k] = Number(payload[k]) || 0;
         }
       });
+      // Nếu không chọn khách thuê thì gửi null thay vì chuỗi rỗng.
       payload.tenant_id = payload.tenant_id || null;
+
       if (editing) {
         await api.put(`/invoices/${editing.id}`, payload);
         toast("Cập nhật hóa đơn thành công!", "success");
@@ -99,20 +162,28 @@ export default function Invoices() {
         await api.post("/invoices", payload);
         toast("Tạo hóa đơn thành công!", "success");
       }
+
       setModalOpen(false);
       load();
-    } catch (e) { toast(e.message, "error"); }
-    finally { setSaving(false); }
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  // Đổi nhanh trạng thái paid/unpaid khi bấm vào badge trạng thái trong bảng.
   const handleTogglePaid = async (inv) => {
     try {
       await api.put(`/invoices/${inv.id}`, { status: inv.status === "paid" ? "unpaid" : "paid" });
       toast(inv.status === "paid" ? "Đã đánh dấu chưa thanh toán" : "Đã thanh toán!", "success");
       load();
-    } catch (e) { toast(e.message, "error"); }
+    } catch (e) {
+      toast(e.message, "error");
+    }
   };
 
+  // Xóa hóa đơn đang chọn.
   const handleDelete = async () => {
     setDeleteLoading(true);
     try {
@@ -120,17 +191,24 @@ export default function Invoices() {
       toast("Xóa hóa đơn thành công!", "success");
       setConfirmOpen(false);
       load();
-    } catch (e) { toast(e.message, "error"); }
-    finally { setDeleteLoading(false); }
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
+  // Helper cập nhật từng field trong form.
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
+  // Tổng doanh thu của danh sách hóa đơn đang lọc.
   const totalRevenue = invoices.reduce((s, i) => s + (i.total || 0), 0);
+  // Tổng tiền đã thanh toán trong danh sách đang lọc.
   const totalPaid = invoices.filter((i) => i.status === "paid").reduce((s, i) => s + (i.total || 0), 0);
 
   return (
     <div>
+      {/* Header trang và nút tạo hóa đơn. */}
       <div className="page-header">
         <div className="page-title">
           <h2>🧾 Quản lý hóa đơn</h2>
@@ -139,6 +217,7 @@ export default function Invoices() {
         <button className="btn btn-primary" onClick={openAdd}>+ Tạo hóa đơn</button>
       </div>
 
+      {/* 3 thẻ tổng hợp theo danh sách hóa đơn hiện đang lọc. */}
       <div className="stat-grid" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: "1.25rem" }}>
         <div className="stat-card blue">
           <div className="stat-icon blue">🧾</div>
@@ -164,6 +243,7 @@ export default function Invoices() {
       </div>
 
       <div className="card">
+        {/* Bộ lọc danh sách hóa đơn. */}
         <div className="toolbar">
           <select className="filter-select" value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)}>
             <option value="">Tất cả tháng</option>
@@ -245,6 +325,7 @@ export default function Invoices() {
         )}
       </div>
 
+      {/* Modal tạo/sửa hóa đơn. Khi sửa thì khóa phòng/tháng/năm để tránh tạo trùng kỳ hóa đơn. */}
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -261,7 +342,11 @@ export default function Invoices() {
         <div className="form-grid">
           <div className="form-group">
             <label>Phòng *</label>
-            <select value={form.room_id} onChange={(e) => { f("room_id")(e); setForm(p=>({...p,tenant_id:"",room_id:e.target.value})); }} disabled={!!editing}>
+            <select
+              value={form.room_id}
+              onChange={(e) => setForm((p) => ({ ...p, room_id: e.target.value, tenant_id: "" }))}
+              disabled={!!editing}
+            >
               <option value="">-- Chọn phòng --</option>
               {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
@@ -325,6 +410,8 @@ export default function Invoices() {
             <textarea placeholder="Ghi chú thêm..." value={form.note} onChange={f("note")} />
           </div>
         </div>
+
+        {/* Preview tổng tiền chỉ hiện khi đã chọn phòng vì lúc đó mới biết giá thuê. */}
         {form.room_id && (
           <div style={{
             marginTop: "1rem", padding: "1rem", borderRadius: "10px",
@@ -342,6 +429,7 @@ export default function Invoices() {
         )}
       </Modal>
 
+      {/* Xác nhận trước khi xóa vĩnh viễn hóa đơn. */}
       <ConfirmModal
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}

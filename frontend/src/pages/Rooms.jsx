@@ -1,68 +1,120 @@
+// Trang quản lý phòng: hiển thị danh sách phòng, tìm kiếm/lọc, thêm/sửa/xóa phòng.
 import React, { useEffect, useState, useCallback } from "react";
 import api from "../api/axios";
 import Modal, { ConfirmModal } from "../components/Modal";
 import { useToast } from "../components/Toast";
 
+// Map trạng thái backend sang nhãn tiếng Việt và class màu badge.
 const STATUS_MAP = {
   available: { label: "Phòng trống", cls: "badge-yellow" },
   occupied: { label: "Đang thuê", cls: "badge-green" },
   maintenance: { label: "Bảo trì", cls: "badge-orange" },
 };
+
+// Helper định dạng tiền để dùng lại ở bảng.
 const fmt = (n) => new Intl.NumberFormat("vi-VN").format(n || 0) + " ₫";
 
+// Giá trị mặc định của form khi thêm phòng mới.
 const EMPTY_FORM = { name: "", floor: 1, area: "", price: "", status: "available", description: "" };
 
 export default function Rooms() {
+  // Lấy hàm hiện toast từ ToastProvider.
   const toast = useToast();
+
+  // Danh sách phòng từ backend.
   const [rooms, setRooms] = useState([]);
+  // Trạng thái đang tải dữ liệu cho spinner.
   const [loading, setLoading] = useState(true);
+  // Từ khóa tìm kiếm theo tên/mô tả phòng.
   const [search, setSearch] = useState("");
+  // Bộ lọc trạng thái phòng; chuỗi rỗng nghĩa là tất cả.
   const [filterStatus, setFilterStatus] = useState("");
+  // Điều khiển modal thêm/sửa.
   const [modalOpen, setModalOpen] = useState(false);
+  // Điều khiển modal xác nhận xóa.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Nếu khác null thì form đang ở chế độ sửa phòng đó; null nghĩa là thêm mới.
   const [editing, setEditing] = useState(null);
+  // Phòng đang chờ xóa trong ConfirmModal.
   const [deleting, setDeleting] = useState(null);
+  // Dữ liệu form thêm/sửa phòng.
   const [form, setForm] = useState(EMPTY_FORM);
+  // Loading riêng cho nút lưu để tránh bấm nhiều lần.
   const [saving, setSaving] = useState(false);
+  // Loading riêng cho nút xác nhận xóa.
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Tải danh sách phòng từ backend.
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api.get("/rooms");
       setRooms(res.data.data);
-    } catch (e) { toast(e.message, "error"); }
-    finally { setLoading(false); }
-  }, []);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
 
+  // Chạy load một lần khi vào trang, và chạy lại nếu hàm load thay đổi.
   useEffect(() => { load(); }, [load]);
 
-  const openAdd = () => { setEditing(null); setForm(EMPTY_FORM); setModalOpen(true); };
-  const openEdit = (room) => {
-    setEditing(room);
-    setForm({ name: room.name, floor: room.floor, area: room.area, price: room.price, status: room.status, description: room.description || "" });
+  // Mở modal ở chế độ thêm mới.
+  const openAdd = () => {
+    setEditing(null);
+    setForm(EMPTY_FORM);
     setModalOpen(true);
   };
-  const openDelete = (room) => { setDeleting(room); setConfirmOpen(true); };
 
+  // Mở modal ở chế độ sửa và đổ dữ liệu phòng vào form.
+  const openEdit = (room) => {
+    setEditing(room);
+    setForm({
+      name: room.name,
+      floor: room.floor,
+      area: room.area,
+      price: room.price,
+      status: room.status,
+      description: room.description || "",
+    });
+    setModalOpen(true);
+  };
+
+  // Lưu phòng cần xóa rồi mở hộp thoại xác nhận.
+  const openDelete = (room) => {
+    setDeleting(room);
+    setConfirmOpen(true);
+  };
+
+  // Validate form và gọi API thêm/sửa phòng.
   const handleSave = async () => {
     if (!form.name.trim()) return toast("Vui lòng nhập tên phòng", "error");
     if (!form.price || form.price <= 0) return toast("Vui lòng nhập giá thuê hợp lệ", "error");
+
     setSaving(true);
     try {
       if (editing) {
+        // Có `editing` nghĩa là cập nhật phòng hiện có.
         await api.put(`/rooms/${editing.id}`, form);
         toast("Cập nhật phòng thành công!", "success");
       } else {
+        // Không có `editing` nghĩa là tạo phòng mới.
         await api.post("/rooms", form);
         toast("Thêm phòng thành công!", "success");
       }
+
       setModalOpen(false);
+      // Tải lại danh sách để bảng nhận dữ liệu mới nhất từ backend.
       load();
-    } catch (e) { toast(e.message, "error"); }
-    finally { setSaving(false); }
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  // Xóa phòng đang lưu trong state `deleting`.
   const handleDelete = async () => {
     setDeleteLoading(true);
     try {
@@ -70,20 +122,29 @@ export default function Rooms() {
       toast("Xóa phòng thành công!", "success");
       setConfirmOpen(false);
       load();
-    } catch (e) { toast(e.message, "error"); }
-    finally { setDeleteLoading(false); }
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
+  // Helper tạo onChange cho từng field, ví dụ f("name") sẽ cập nhật form.name.
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
+  // Lọc ở frontend để thao tác nhanh, không cần gọi API mỗi lần gõ.
   const filtered = rooms.filter((r) => {
-    const matchSearch = r.name.toLowerCase().includes(search.toLowerCase()) || (r.description || "").toLowerCase().includes(search.toLowerCase());
+    const normalizedSearch = search.toLowerCase();
+    const matchSearch =
+      r.name.toLowerCase().includes(normalizedSearch) ||
+      (r.description || "").toLowerCase().includes(normalizedSearch);
     const matchStatus = !filterStatus || r.status === filterStatus;
     return matchSearch && matchStatus;
   });
 
   return (
     <div>
+      {/* Header trang và nút mở form thêm phòng. */}
       <div className="page-header">
         <div className="page-title">
           <h2>🏠 Quản lý phòng</h2>
@@ -93,6 +154,7 @@ export default function Rooms() {
       </div>
 
       <div className="card">
+        {/* Thanh tìm kiếm và lọc trạng thái. */}
         <div className="toolbar">
           <div className="search-box">
             <span className="search-icon">🔍</span>
@@ -107,14 +169,17 @@ export default function Rooms() {
         </div>
 
         {loading ? (
+          // Spinner khi request /rooms chưa hoàn tất.
           <div className="loading"><div className="spinner"></div></div>
         ) : filtered.length === 0 ? (
+          // Empty state khi không có dữ liệu hoặc không khớp bộ lọc.
           <div className="empty-state">
             <div className="empty-icon">🏠</div>
             <h3>Không tìm thấy phòng nào</h3>
             <p>Thử thay đổi bộ lọc hoặc thêm phòng mới</p>
           </div>
         ) : (
+          // Bảng danh sách phòng sau khi lọc.
           <div className="table-wrapper">
             <table className="table">
               <thead>
@@ -157,6 +222,7 @@ export default function Rooms() {
         )}
       </div>
 
+      {/* Modal thêm/sửa phòng dùng chung một form; title và nút submit đổi theo state editing. */}
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -202,6 +268,7 @@ export default function Rooms() {
         </div>
       </Modal>
 
+      {/* Hộp thoại xác nhận để tránh xóa nhầm phòng. */}
       <ConfirmModal
         isOpen={confirmOpen}
         onClose={() => setConfirmOpen(false)}

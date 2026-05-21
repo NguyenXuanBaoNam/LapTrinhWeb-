@@ -1,16 +1,25 @@
 <!DOCTYPE html>
+<!-- lang="vi" báo cho trình duyệt và công cụ đọc màn hình rằng nội dung chính là tiếng Việt. -->
 <html lang="vi">
   <head>
+    <!-- UTF-8 giúp hiển thị đúng tiếng Việt và emoji trong giao diện. -->
     <meta charset="UTF-8" />
+    <!-- Favicon dạng data URI, không cần thêm file ảnh riêng. -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>" />
+    <!-- viewport giúp layout responsive đúng trên mobile. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Tiêu đề hiển thị trên tab trình duyệt. -->
     <title>Quản Lý Phòng Trọ</title>
+    <!-- Preconnect giúp trình duyệt kết nối sớm tới Google Fonts để tải font nhanh hơn. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Font Be Vietnam Pro dùng cho UI, Playfair Display dùng cho logo/sidebar. -->
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=Playfair+Display:wght@700&display=swap" rel="stylesheet" />
   </head>
   <body>
+    <!-- React sẽ render toàn bộ ứng dụng vào thẻ root này trong src/main.jsx. -->
     <div id="root"></div>
+    <!-- Entry module của Vite/React. -->
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
